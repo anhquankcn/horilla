@@ -28,29 +28,31 @@ def _env_list(name, default):
 
 
 def _email(title, body):
-    """Gửi email tới HEALTH_ALERT_EMAILS; hộp gửi cũng nhận một bản."""
+    """Gửi email cảnh báo qua hộp Gmail đã cấu hình trong HRM. Người nhận:
+    HEALTH_ALERT_EMAILS, mặc định chính hộp Gmail đó (hộp Office 365 đang từ chối
+    đăng nhập SMTP nên không dùng)."""
     from django.core.mail import EmailMessage
     from django.core.mail.backends.smtp import EmailBackend
 
     from base.models import DynamicEmailConfiguration
 
-    to = _env_list("HEALTH_ALERT_EMAILS", "coo@hongngocha.com")
-    # Gmail trước: hộp Office 365 đang từ chối đăng nhập SMTP; thử hộp kế nếu lỗi.
-    configs = sorted(DynamicEmailConfiguration.objects.all(), key=lambda c: "gmail" not in c.host)
-    for cfg in configs:
-        try:
-            backend = EmailBackend(
-                host=cfg.host, port=cfg.port, username=cfg.username, password=cfg.password,
-                use_tls=cfg.use_tls, use_ssl=cfg.use_ssl, timeout=15, fail_silently=False,
-            )
-            EmailMessage(
-                subject=f"[HNH HRM] {title}", body=body, from_email=cfg.from_email,
-                to=sorted(set(to + [cfg.from_email])), connection=backend,
-            ).send()
-            return True
-        except Exception:  # noqa: BLE001
-            logger.warning("health alert email loi qua %s", cfg.host, exc_info=True)
-    return False
+    cfg = DynamicEmailConfiguration.objects.filter(host__icontains="gmail").first()
+    if cfg is None:
+        logger.warning("health alert: chua cau hinh Gmail, bo qua email")
+        return False
+    try:
+        backend = EmailBackend(
+            host=cfg.host, port=cfg.port, username=cfg.username, password=cfg.password,
+            use_tls=cfg.use_tls, use_ssl=cfg.use_ssl, timeout=15, fail_silently=False,
+        )
+        EmailMessage(
+            subject=f"[HNH HRM] {title}", body=body, from_email=cfg.from_email,
+            to=_env_list("HEALTH_ALERT_EMAILS", cfg.from_email), connection=backend,
+        ).send()
+        return True
+    except Exception:  # noqa: BLE001
+        logger.warning("health alert email loi qua %s", cfg.host, exc_info=True)
+        return False
 
 
 def _send(title, body):

@@ -73,7 +73,8 @@ def send_web_push(user, title, body, url=None, require_interaction=False, tag=No
                 headers={"Urgency": "high"},
             )
         except WebPushException as e:
-            if e.response and e.response.status_code in (404, 410):
+            # `is not None`: Response mã 4xx là falsy, `if e.response` bỏ qua đúng ca cần dọn.
+            if e.response is not None and e.response.status_code in (404, 410):
                 stale_ids.append(sub.id)
             else:
                 logger.warning("Web push failed for user %s: %s", user, e)
