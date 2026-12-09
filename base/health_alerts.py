@@ -1,7 +1,8 @@
 """Cảnh báo hạ tầng: gửi thông báo app (kèm web push) khi đồng bộ chấm công hoặc
 bản sao DB dự phòng hỏng. Trạng thái do hnhlocal đẩy lên /api/base/system-health/.
 
-Người nhận: env HEALTH_ALERT_USERS (username, cách nhau dấu phẩy).
+Người nhận: env HEALTH_ALERT_USERS (username, thông báo app) và
+HEALTH_ALERT_EMAILS (email), cách nhau dấu phẩy.
 """
 import logging
 import os
@@ -22,12 +23,42 @@ STALE_AFTER = timedelta(hours=3)
 STANDBY_LAG_ALERT_SECONDS = 3600
 
 
+def _env_list(name, default):
+    return [v.strip() for v in os.environ.get(name, default).split(",") if v.strip()]
+
+
+def _email(title, body):
+    """Gửi email tới HEALTH_ALERT_EMAILS; hộp gửi cũng nhận một bản."""
+    from django.core.mail import EmailMessage
+    from django.core.mail.backends.smtp import EmailBackend
+
+    from base.models import DynamicEmailConfiguration
+
+    to = _env_list("HEALTH_ALERT_EMAILS", "coo@hongngocha.com")
+    # Gmail trước: hộp Office 365 đang từ chối đăng nhập SMTP; thử hộp kế nếu lỗi.
+    configs = sorted(DynamicEmailConfiguration.objects.all(), key=lambda c: "gmail" not in c.host)
+    for cfg in configs:
+        try:
+            backend = EmailBackend(
+                host=cfg.host, port=cfg.port, username=cfg.username, password=cfg.password,
+                use_tls=cfg.use_tls, use_ssl=cfg.use_ssl, timeout=15, fail_silently=False,
+            )
+            EmailMessage(
+                subject=f"[HNH HRM] {title}", body=body, from_email=cfg.from_email,
+                to=sorted(set(to + [cfg.from_email])), connection=backend,
+            ).send()
+            return True
+        except Exception:  # noqa: BLE001
+            logger.warning("health alert email loi qua %s", cfg.host, exc_info=True)
+    return False
+
+
 def _send(title, body):
     from notifications.signals import notify
 
-    names = os.environ.get("HEALTH_ALERT_USERS", "quan.na@hongngocha.com")
+    _email(title, body)
     users = list(User.objects.filter(
-        username__in=[n.strip() for n in names.split(",") if n.strip()], is_active=True
+        username__in=_env_list("HEALTH_ALERT_USERS", "coo@hongngocha.com"), is_active=True
     ))
     # Tiêu đề push lấy từ str(sender) → dùng nhóm quản trị cho dễ nhận ra.
     sender = Group.objects.filter(name="Admin Hệ thống").first()
