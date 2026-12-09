@@ -1,3 +1,5 @@
+import logging
+
 from django.http import HttpResponse
 from django.utils.decorators import method_decorator
 from django_filters.rest_framework import DjangoFilterBackend
@@ -2244,6 +2246,11 @@ class SystemHealthLogView(APIView):
             details=details,
             message=message,
         )
+        try:
+            from base.health_alerts import handle
+            handle(log)
+        except Exception:  # noqa: BLE001 — cảnh báo lỗi không được làm hỏng việc ghi log
+            logging.getLogger(__name__).exception("health alert failed log=%s", log.id)
         return Response({"id": log.id, "status": log.status}, status=201)
 
 

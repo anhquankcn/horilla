@@ -3299,6 +3299,7 @@ class SystemHealthLog(models.Model):
     CHECK_TYPE_CHOICES = [
         (CHECK_PROD_STANDBY, "Prod → Standby Replication"),
         (CHECK_SSO_BACKUP, "Backup SSO"),
+        ("attendance_gateway", "Đồng bộ máy chấm công"),
     ]
     STATUS_CHOICES = [
         ("ok", "OK"),
